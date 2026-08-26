@@ -5,6 +5,40 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>LWLPXC's Blog</title>
   <link rel="stylesheet" href="css/style.css">
+  <style>
+    .tag-filter {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 2rem;
+      padding: 1rem;
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    .tag-btn {
+      padding: 6px 16px;
+      border: 2px solid #e0e0e0;
+      border-radius: 20px;
+      background: #fff;
+      color: #555;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .tag-btn:hover {
+      border-color: #e94560;
+      color: #e94560;
+    }
+    .tag-btn.active {
+      background: #e94560;
+      border-color: #e94560;
+      color: #fff;
+    }
+    .post-item.hidden {
+      display: none;
+    }
+  </style>
 </head>
 <body>
 
@@ -15,12 +49,22 @@
 
   <nav class="site-nav">
     <a href="index.html">首页</a>
-    <a href="https://github.com/LWLPXC" target="_blank">GitHub</a>
+    <a href="https://github.com/lwlpxc" target="_blank">GitHub</a>
   </nav>
 
   <main class="container">
-    <ul class="post-list">
-      <li class="post-item">
+
+    <div class="tag-filter" id="tagFilter">
+      <button class="tag-btn active" data-tag="all">全部</button>
+      <button class="tag-btn" data-tag="CAN总线">CAN总线</button>
+      <button class="tag-btn" data-tag="BMS">BMS</button>
+      <button class="tag-btn" data-tag="通信协议">通信协议</button>
+      <button class="tag-btn" data-tag="电池管理">电池管理</button>
+      <button class="tag-btn" data-tag="嵌入式">嵌入式</button>
+    </div>
+
+    <ul class="post-list" id="postList">
+      <li class="post-item" data-tags="BMS,电池管理,SOC估算,嵌入式">
         <h2><a href="posts/bms.html">BMS电池管理系统知识记录</a></h2>
         <div class="post-meta">2026-08-26</div>
         <div class="post-tags">
@@ -29,7 +73,7 @@
           <span class="tag">SOC估算</span>
         </div>
       </li>
-      <li class="post-item">
+      <li class="post-item" data-tags="CAN总线,通信协议,嵌入式">
         <h2><a href="posts/can-bus.html">CAN总线知识记录</a></h2>
         <div class="post-meta">2026-08-26</div>
         <div class="post-tags">
@@ -39,11 +83,39 @@
         </div>
       </li>
     </ul>
+
   </main>
 
   <footer class="site-footer">
     <p>&copy; 2026 LWLPXC &middot; Powered by <a href="https://pages.github.com/" target="_blank">GitHub Pages</a></p>
   </footer>
+
+  <script>
+    const tagBtns = document.querySelectorAll('.tag-btn');
+    const postItems = document.querySelectorAll('.post-item');
+
+    tagBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        tagBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+
+        const tag = btn.dataset.tag;
+
+        postItems.forEach(item => {
+          if (tag === 'all') {
+            item.classList.remove('hidden');
+          } else {
+            const itemTags = item.dataset.tags.split(',');
+            if (itemTags.includes(tag)) {
+              item.classList.remove('hidden');
+            } else {
+              item.classList.add('hidden');
+            }
+          }
+        });
+      });
+    });
+  </script>
 
 </body>
 </html>
