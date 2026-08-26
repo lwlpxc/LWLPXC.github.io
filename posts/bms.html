@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BMS电池管理系统知识记录 - LWLPXC's Blog</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+
+  <header class="site-header">
+    <h1>LWLPXC's Blog</h1>
+    <p>嵌入式开发 / 硬件调试 / 技术笔记</p>
+  </header>
+
+  <nav class="site-nav">
+    <a href="../index.html">首页</a>
+    <a href="https://github.com/LWLPXC" target="_blank">GitHub</a>
+  </nav>
+
+  <main class="container">
+    <a href="../index.html" class="back-link">&larr; 返回首页</a>
+
+    <article>
+      <div class="article-header">
+        <h1>BMS电池管理系统知识记录</h1>
+        <div class="post-meta">2026-08-26 &middot; 电池管理 / 嵌入式</div>
+      </div>
+
+      <div class="article-content">
+
+        <h2>一、BMS概述</h2>
+        <p>BMS（Battery Management System，电池管理系统）是锂电池组的核心控制单元，负责监控电池状态、保护电池安全、延长电池寿命。广泛应用于电动汽车、储能系统、电动工具等领域。</p>
+        <p>BMS的核心功能包括：</p>
+        <ul>
+          <li><strong>数据采集</strong>：实时监测单体电压、总电压、电流、温度</li>
+          <li><strong>状态估算</strong>：SOC（荷电状态）、SOH（健康状态）、SOP（功率状态）</li>
+          <li><strong>均衡管理</strong>：被动均衡 / 主动均衡，保证单体一致性</li>
+          <li><strong>保护功能</strong>：过充、过放、过流、短路、过温保护</li>
+          <li><strong>通信接口</strong>：CAN、RS485、UART 与上位机/充电器通信</li>
+        </ul>
+
+        <h2>二、硬件架构</h2>
+
+        <h3>2.1 典型BMS硬件组成</h3>
+        <table>
+          <tr><th>模块</th><th>功能</th><th>常用芯片</th></tr>
+          <tr><td>AFE（模拟前端）</td><td>采集单体电压、温度</td><td>LTC6811、BQ76952、ISL94202</td></tr>
+          <tr><td>MCU</td><td>数据处理、算法、控制</td><td>STM32F103、STM32G4、GD32</td></tr>
+          <tr><td>电流检测</td><td>充放电电流测量</td><td>INA219、ACS712、分流器+运放</td></tr>
+          <tr><td>MOSFET驱动</td><td>控制充放电回路开关</td><td>IR2110、TC4420</td></tr>
+          <tr><td>均衡电路</td><td>单体电量均衡</td><td>电阻均衡 / 电感/电容主动均衡</td></tr>
+          <tr><td>通信模块</td><td>与外部设备通信</td><td>TJA1050（CAN）、MAX485（RS485）</td></tr>
+        </table>
+
+        <h3>2.2 AFE芯片选型要点</h3>
+        <p>以 LTC6811 为例，关键参数：</p>
+        <ul>
+          <li>最多串联监测 <strong>12节</strong> 电池</li>
+          <li>电压测量精度 &plusmn;1.2mV</li>
+          <li>支持 <strong>isoSPI</strong> 通信，可 Daisy-Chain 级联</li>
+          <li>内置均衡驱动，可直接外接均衡电阻</li>
+        </ul>
+
+        <h2>三、SOC估算算法</h2>
+        <p>SOC（State of Charge）是 BMS 最核心的算法之一，表示电池剩余电量百分比。</p>
+
+        <h3>3.1 安时积分法（库仑计数）</h3>
+        <pre><code>SOC(t) = SOC(t0) - (1/Cn) &times; &int; I(t) &times; &eta; dt
+
+// 离散化实现：
+SOC_new = SOC_old - (I &times; dt) / (Cn &times; 3600) &times; efficiency;
+
+// Cn: 电池额定容量 (Ah)
+// I: 电流 (A)，充电为正，放电为负
+// dt: 采样周期 (s)
+// efficiency: 库仑效率（通常取0.98~1.0）</code></pre>
+        <p>优点：实现简单，短期精度高。缺点：误差会累积，需要定期校准。</p>
+
+        <h3>3.2 开路电压法（OCV法）</h3>
+        <p>电池静置足够长时间后，端电压近似等于开路电压，通过 OCV-SOC 查表得到 SOC。</p>
+        <p>缺点：需要电池静置（通常 >30 分钟），无法实时使用。</p>
+
+        <h3>3.3 扩展卡尔曼滤波（EKF）</h3>
+        <p>结合安时积分和 OCV 的优点，用卡尔曼滤波修正累积误差。这是工程中最常用的方案。</p>
+        <pre><code>// 状态方程（Thevenin等效电路模型）
+// x(k) = A*x(k-1) + B*u(k-1) + w(k)
+// y(k) = C*x(k) + D*u(k) + v(k)
+
+// 状态变量: x = [SOC, U1]  (U1为RC极化电压)
+// 输入: u = I (电流)
+// 输出: y = U (端电压)
+
+// 预测步骤:
+x_pred = A * x_est + B * I;
+P_pred = A * P_est * A' + Q;
+
+// 更新步骤:
+K = P_pred * C' / (C * P_pred * C' + R);
+x_est = x_pred + K * (U_meas - C * x_pred - D * I);
+P_est = (I - K * C) * P_pred;</code></pre>
+
+        <h2>四、均衡策略</h2>
+
+        <h3>4.1 被动均衡（电阻耗能式）</h3>
+        <p>原理：对电压最高的单体并联电阻放电，使所有单体电压趋于一致。</p>
+        <pre><code>// 被动均衡逻辑伪代码
+void passive_balance(void) {
+    float avg_voltage = calculate_avg_cell_voltage();
+    for (int i = 0; i &lt; CELL_COUNT; i++) {
+        if (cell_voltage[i] &gt; avg_voltage + BALANCE_THRESHOLD) {
+            enable_balance_resistor(i);  // 开启该节均衡
+        } else {
+            disable_balance_resistor(i); // 关闭均衡
+        }
+    }
+}
+// BALANCE_THRESHOLD 通常设为 10~30mV</code></pre>
+        <p>优点：电路简单、成本低。缺点：能量以热量形式耗散，均衡电流小（通常 50~200mA），速度慢。</p>
+
+        <h3>4.2 主动均衡</h3>
+        <p>通过电感、电容或 DC-DC 将高电量单体的能量转移到低电量单体，能量利用率高，均衡电流可达 1~2A，但电路复杂、成本高。</p>
+
+        <h2>五、保护机制</h2>
+        <table>
+          <tr><th>保护类型</th><th>典型阈值</th><th>动作</th><th>恢复条件</th></tr>
+          <tr><td>过充保护</td><td>单体 &gt; 4.25V</td><td>断开充电MOS</td><td>电压降至4.10V以下</td></tr>
+          <tr><td>过放保护</td><td>单体 &lt; 2.80V</td><td>断开放电MOS</td><td>充电激活或电压回升</td></tr>
+          <tr><td>过流保护</td><td>放电 &gt; 2C</td><td>断开MOS</td><td>延时后自动恢复 / 充电激活</td></tr>
+          <tr><td>短路保护</td><td>电流 &gt; 5C</td><td>立即断开MOS</td><td>需充电激活</td></tr>
+          <tr><td>过温保护</td><td>温度 &gt; 60&deg;C</td><td>断开MOS</td><td>温度降至45&deg;C以下</td></tr>
+          <tr><td>低温保护</td><td>温度 &lt; 0&deg;C</td><td>禁止充电</td><td>温度升至5&deg;C以上</td></tr>
+        </table>
+
+        <h2>六、STM32 + BMS 开发要点</h2>
+
+        <h3>6.1 ADC采集配置</h3>
+        <pre><code>// STM32 HAL ADC 多通道扫描 + DMA
+// 用于采集电压、温度、电流
+ADC_HandleTypeDef hadc1;
+
+void MX_ADC1_Init(void) {
+    // 分辨率: 12bit
+    // 扫描模式: ENABLE
+    // 连续转换: ENABLE
+    // DMA连续请求: ENABLE
+    // 采样时间: 239.5 cycles (提高精度)
+}
+
+// DMA中断中读取数据
+void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc) {
+    for (int i = 0; i &lt; ADC_CHANNEL_COUNT; i++) {
+        adc_raw[i] = adc_dma_buf[i];
+        voltage[i] = adc_raw[i] * 3.3f / 4095.0f * voltage_divider_ratio;
+    }
+}</code></pre>
+
+        <h3>6.2 CAN通信协议设计</h3>
+        <p>BMS 通常通过 CAN 总线与充电器、整车控制器通信。常用协议帧定义：</p>
+        <pre><code>// CAN ID 定义
+#define CAN_ID_BMS_STATUS    0x100  // BMS状态帧 (10ms)
+#define CAN_ID_CELL_VOLTAGE  0x200  // 单体电压帧 (100ms)
+#define CAN_ID_BMS_ALARM     0x300  // 告警帧 (事件触发)
+#define CAN_ID_CHARGER_CMD   0x400  // 充电器指令 (接收)
+
+// 状态帧数据结构 (8 bytes)
+typedef struct {
+    uint16_t total_voltage;   // 总电压 (0.1V)
+    int16_t  current;         // 电流 (0.1A, 有符号)
+    uint8_t  soc;             // SOC (0~100%)
+    uint8_t  soh;             // SOH (0~100%)
+    uint8_t  status;          // 状态位
+    uint8_t  fault_code;      // 故障码
+} BMS_StatusFrame;</code></pre>
+
+        <h2>七、调试经验</h2>
+        <ul>
+          <li><strong>电压采集校准</strong>：ADC 参考电压用外部基准（如 REF3033），比内部基准精度高很多</li>
+          <li><strong>电流采样</strong>：分流器方案比霍尔传感器精度高，注意共模电压范围</li>
+          <li><strong>均衡调试</strong>：先用单节测试均衡电流，确认电阻功率足够（P = V&sup2;/R）</li>
+          <li><strong>保护测试</strong>：用可编程电源模拟过充/过放，验证保护阈值和响应时间</li>
+          <li><strong>CAN通信</strong>：用 USB-CAN 分析仪抓包，确认帧ID、数据字节序、周期是否符合协议</li>
+        </ul>
+
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <p>&copy; 2026 LWLPXC &middot; Powered by <a href="https://pages.github.com/" target="_blank">GitHub Pages</a></p>
+  </footer>
+
+</body>
+</html>
